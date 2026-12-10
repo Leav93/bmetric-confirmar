@@ -14,6 +14,7 @@
 
   var AAD_FORM = "bmetric-form-v1:";
   var AAD_ANSWERS = "bmetric-answers-v1:";
+  var AAD_ENTRY = "bmetric-entry-v1:";      // + huella + ":" + id de la entrada (registros)
   var subtle = root.crypto.subtle;
 
   function aBytes(b64) {
@@ -62,7 +63,8 @@
     return datos;
   }
 
-  var api = { AAD_FORM: AAD_FORM, AAD_ANSWERS: AAD_ANSWERS, huella: huella, cerrar: cerrar, abrir: abrir };
+  var api = { AAD_FORM: AAD_FORM, AAD_ANSWERS: AAD_ANSWERS, AAD_ENTRY: AAD_ENTRY,
+              huella: huella, cerrar: cerrar, abrir: abrir };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.BMSobre = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

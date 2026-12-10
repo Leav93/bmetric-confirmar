@@ -19,6 +19,12 @@
 
   Mientras el paciente contesta, el avance se guarda CIFRADO en este teléfono
   (localStorage) y se borra al enviar. Un enlace se contesta una sola vez.
+
+  REGISTROS (DATOS.multi, 0005_buzon_de_entradas.sql): el mismo enlace sirve
+  para varias entradas hasta que vence. Cada entrada se cifra aquí (con su
+  propio id) y se manda al guardarla (api_v1_entry_add); sin internet queda
+  cifrada en el teléfono y se reintenta al volver a abrir. La lista solo
+  muestra fechas, nunca lo que escribió.
   Al paciente NO se le muestra puntaje (decisión del proyecto).
 
   Archivos: index.html, formas.js (copia de web/editor/formas.js: califica
@@ -82,6 +88,12 @@
   .error { background: #FDECEC; color: #9B1C1C; border-radius: 12px; padding: 10px 12px; font-size: 14px; }
   .icono { width: 76px; height: 76px; border-radius: 38px; display: flex; align-items: center; justify-content: center; }
   .pie { margin-top: auto; font-size: 11px; color: var(--gris); text-align: center; }
+  .entradas { display: flex; flex-direction: column; gap: 8px; }
+  .entrada { display: flex; justify-content: space-between; gap: 12px; background: #FFFFFF; border-radius: 12px;
+             padding: 12px 14px; font-size: 15px; }
+  .entrada .ok { color: #1E7A46; font-weight: 600; }
+  .entrada .pend { color: #8A4B00; font-weight: 600; }
+  .listo { background: #E3F5EA; color: #1E7A46; border-radius: 12px; padding: 10px 12px; font-size: 15px; font-weight: 600; }
   [hidden] { display: none !important; }
   :focus-visible { outline: 3px solid #309FF2; outline-offset: 2px; }
 </style>
@@ -108,6 +120,27 @@
     <div class="botones" style="margin-top: auto">
       <button class="primario" id="b-empezar" type="button">Empezar</button>
     </div>
+  </section>
+
+  <!-- 1b · Registro: varias entradas con el mismo enlace -->
+  <section id="v-registro" hidden>
+    <h1 id="reg-titulo">Tu registro</h1>
+    <p class="suave" id="reg-resumen"></p>
+    <div class="listo" id="reg-ok" hidden>Entrada enviada ✓</div>
+    <div class="error" id="reg-error" hidden></div>
+    <div class="botones">
+      <button class="primario" id="b-nueva" type="button">+ Nueva entrada</button>
+      <button class="secundario" id="b-reenviar" type="button" hidden>Enviar las pendientes</button>
+    </div>
+    <p class="nota" id="reg-cuantas" hidden></p>
+    <div class="entradas" id="reg-lista"></div>
+    <div class="candado">
+      <span aria-hidden="true">🔒</span>
+      <span>Cada entrada se cifra en este teléfono antes de enviarse. Aquí solo ves la fecha, no lo que
+        escribiste: así nadie que tome tu teléfono puede leerlo.</span>
+    </div>
+    <p class="nota">Consejo: guarda este enlace en tu pantalla de inicio para encontrarlo rápido.</p>
+    <p class="emergencia">Esto no es un servicio de emergencia. Si estás en peligro, llama al <a href="tel:911">911</a>.</p>
   </section>
 
   <!-- 2 · Pregunta -->
@@ -181,7 +214,8 @@
 const SERVIDOR = "https://lfmtssipzwnryitfgrfm.supabase.co";
 const LLAVE = "sb_publishable_-VPbDjmXzruCmWqsoF61NA_4yBYOjV0";  // pragma: allowlist secret (llave publicable)
 const F = window.BMForms, S = window.BMSobre;
-const VISTAS = ["v-cargando", "v-inicio", "v-pregunta", "v-revisar", "v-gracias", "v-contestado", "v-vencido", "v-falla"];
+const VISTAS = ["v-cargando", "v-inicio", "v-registro", "v-pregunta", "v-revisar", "v-gracias", "v-contestado",
+                "v-vencido", "v-falla"];
 
 function leerEnlace() {
   const partes = {};
@@ -198,6 +232,7 @@ let DATOS = null;            // lo que abrió el cuestionario: {therapist, patie
 let PASOS = [];              // [{f: índice del cuestionario, item}]
 let R = {};                  // respuestas: {id del cuestionario: {id de pregunta: valor}}
 let pos = 0;                 // paso actual
+let ENTRADAS = [];           // registros: [{id, at, estado: enviada|pendiente|perdida, bloque si pendiente}]
 
 function $(id) { return document.getElementById(id); }
 
@@ -220,7 +255,10 @@ async function llamar(funcion, datos) {
 function claveLocal() { return "bmetric-cuestionario-" + HUELLA.slice(0, 24); }
 
 async function guardarAvance() {
-  try { localStorage.setItem(claveLocal(), await S.cerrar(ENLACE.llave, { r: R, pos: pos }, "bmetric-local-v1:" + HUELLA)); }
+  try {
+    localStorage.setItem(claveLocal(), await S.cerrar(ENLACE.llave, { r: R, pos: pos, entradas: ENTRADAS },
+                                                      "bmetric-local-v1:" + HUELLA));
+  }
   catch (e) { $("guardado").hidden = true; }
 }
 
@@ -230,6 +268,7 @@ async function leerAvance() {
     if (!bloque) return;
     const d = await S.abrir(ENLACE.llave, bloque, "bmetric-local-v1:" + HUELLA);
     if (d && typeof d.r === "object") { R = d.r; pos = Number(d.pos) || 0; }
+    if (d && Array.isArray(d.entradas)) ENTRADAS = d.entradas;
   } catch (e) { /* avance dañado: se empieza de nuevo */ }
 }
 
@@ -301,7 +340,7 @@ function pintarPregunta() {
   $("ayuda").hidden = !item.help && item.required !== false;
   $("ayuda").textContent = item.help || (item.required === false ? "Puedes dejarla sin contestar." : "");
   pintarControl(paso);
-  $("b-atras").disabled = siguienteVisible(pos - 1, -1) < 0;
+  $("b-atras").disabled = !DATOS.multi && siguienteVisible(pos - 1, -1) < 0;
   actualizarSiguiente();
   $("texto-preg").focus({ preventScroll: true });
 }
@@ -309,10 +348,17 @@ function pintarPregunta() {
 function actualizarSiguiente() {
   const paso = PASOS[pos];
   const valor = respuestasDe(paso.f)[paso.item.id];
+  const omitir = !paso.item.required && vacia(paso.item, valor) && paso.item.type !== "info";
   $("b-siguiente").disabled = !contestada(paso);
-  $("b-siguiente").textContent = (!paso.item.required && vacia(paso.item, valor) && paso.item.type !== "info")
-    ? "Omitir" : "Siguiente";
+  $("b-siguiente").textContent = omitir ? "Omitir" : "Siguiente";
+  // Opción única: al tocar una opción avanza sola, así que «Siguiente» solo
+  // se ve al regresar a una pregunta ya contestada (decisión de Luis,
+  // 2026-12-10). Se oculta sin mover «Atrás» (visibility, no display).
+  const sola = (paso.item.type === "single" || paso.item.type === "yesno") && !omitir;
+  $("b-siguiente").style.visibility = (sola && (vacia(paso.item, valor) || avanzando)) ? "hidden" : "";
 }
+
+let avanzando = false;          // entre el toque y el cambio de pregunta
 
 function poner(paso, valor) {
   respuestasDe(paso.f)[paso.item.id] = valor;
@@ -346,9 +392,11 @@ function pintarControl(paso) {
       const b = boton(o.label, "radio");
       b.setAttribute("aria-pressed", String(valor === o.value));
       b.addEventListener("click", function () {
+        const yaEstaba = !vacia(item, respuestasDe(paso.f)[item.id]);
+        avanzando = !yaEstaba;           // primera vez: «Siguiente» no parpadea
         poner(paso, o.value);
         lista.querySelectorAll(".opcion").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
-        setTimeout(avanzar, 220);          // al tocar una opción avanza sola
+        setTimeout(function () { avanzando = false; avanzar(); }, 220);   // al tocar una opción avanza sola
       });
       lista.append(b);
     });
@@ -415,11 +463,16 @@ function avanzar() {
 
 function mostrarRevision() {
   limpiarOcultas();
+  if (DATOS.multi) {
+    $("contestaste").textContent = "Puedes regresar a cambiar cualquier respuesta antes de guardarla.";
+  }
   const n = DATOS.forms.reduce(function (t, forma) {
     return t + Object.keys(R[forma.id]).length;
   }, 0);
-  $("contestaste").textContent = (n === 1 ? "Contestaste 1 pregunta." : "Contestaste " + n + " preguntas.") +
-    " Puedes regresar a cambiar cualquiera.";
+  if (!DATOS.multi) {
+    $("contestaste").textContent = (n === 1 ? "Contestaste 1 pregunta." : "Contestaste " + n + " preguntas.") +
+      " Puedes regresar a cambiar cualquiera.";
+  }
   // Recuadro de ayuda solo si alguna respuesta es de alerta (p. ej. la
   // pregunta 9 del PHQ-9 distinta de «Ningún día»); nunca se muestra puntaje.
   const alerta = DATOS.forms.some(function (forma) { return F.score(forma.spec, R[forma.id]).alerts.length > 0; });
@@ -428,7 +481,109 @@ function mostrarRevision() {
   mostrar("v-revisar");
 }
 
+// ── Registros: una entrada a la vez ──────────────────────────────────────────
+function nuevoId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, function (x) { return x.toString(16).padStart(2, "0"); }).join("");
+  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
+}
+
+async function mandarEntrada(e) {
+  try {
+    const r = await llamar("api_v1_entry_add", { p_token: ENLACE.token, p_entry_id: e.id, p_blob: e.bloque });
+    const res = r && r.result;
+    if (res === "ok") { e.estado = "enviada"; delete e.bloque; }
+    else if (res === "expired" || res === "full" || res === "invalid") { e.estado = "perdida"; delete e.bloque; }
+    return res || "red";
+  } catch (x) {
+    return "red";
+  }
+}
+
+async function reenviarPendientes() {
+  let ultimo = "ok";
+  for (const e of ENTRADAS) {
+    if (e.estado === "pendiente" && e.bloque) ultimo = await mandarEntrada(e);
+  }
+  await guardarAvance();
+  return ultimo;
+}
+
+async function guardarEntrada() {
+  const b = $("b-enviar");
+  b.disabled = true;
+  $("error").hidden = true;
+  limpiarOcultas();
+  const id = nuevoId();
+  const forma = DATOS.forms[0];
+  const entrada = { id: id, at: new Date().toISOString(), estado: "pendiente",
+                    bloque: await S.cerrar(ENLACE.llave, { v: 1, answers: R }, S.AAD_ENTRY + HUELLA + ":" + id) };
+  ENTRADAS.unshift(entrada);
+  R = {}; R[forma.id] = {}; pos = 0;          // la siguiente entrada empieza vacía
+  await guardarAvance();
+  const res = await mandarEntrada(entrada);
+  await guardarAvance();
+  b.disabled = false;
+  pintarRegistro(res);
+  mostrar("v-registro");
+}
+
+function fechaEntrada(iso) {
+  const d = new Date(iso), hoy = new Date();
+  const hora = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  if (d.toDateString() === hoy.toDateString()) return "Hoy, " + hora;
+  const dias = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+  return dias[d.getDay()] + " " + d.getDate() + ", " + hora;
+}
+
+function fechaLarga(texto) {
+  const d = new Date(texto);
+  if (isNaN(d)) return "";
+  const dias = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+  const meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+                 "octubre", "noviembre", "diciembre"];
+  return dias[d.getDay()] + " " + d.getDate() + " de " + meses[d.getMonth()];
+}
+
+function pintarRegistro(resultado) {
+  const forma = DATOS.forms[0];
+  if (DATOS.therapist) $("de-parte").textContent = "· de parte de " + DATOS.therapist;
+  $("reg-titulo").textContent = forma.spec.name || "Tu registro";
+  const vence = fechaLarga(DATOS.expires);
+  $("reg-resumen").textContent = (DATOS.patient ? "Hola, " + DATOS.patient + ". " : "") +
+    "Llena una entrada cada vez que lo necesites" + (vence ? ". Este enlace sirve hasta el " + vence + "." : ".");
+  $("reg-ok").hidden = resultado !== "ok";
+  const pendientes = ENTRADAS.filter(function (e) { return e.estado === "pendiente"; }).length;
+  const error = $("reg-error");
+  error.hidden = !(resultado === "red" || resultado === "full" || resultado === "expired" || resultado === "invalid");
+  error.textContent = resultado === "full" ? "Este enlace ya no acepta más entradas. Pídele uno nuevo a tu terapeuta."
+    : resultado === "expired" ? "El enlace venció: esta entrada no se pudo enviar."
+    : resultado === "invalid" ? "Esta entrada no se pudo enviar."
+    : "Sin conexión: tu entrada quedó guardada, cifrada, en este teléfono. Se enviará cuando vuelvas a abrir el enlace con internet.";
+  $("b-reenviar").hidden = pendientes === 0;
+  const empezada = pos > 0 || Object.keys(R[forma.id] || {}).length > 0;
+  $("b-nueva").textContent = empezada ? "Seguir con la entrada que empecé" : "+ Nueva entrada";
+  const lista = $("reg-lista");
+  lista.replaceChildren();
+  $("reg-cuantas").hidden = ENTRADAS.length === 0;
+  $("reg-cuantas").textContent = "Tus entradas";
+  ENTRADAS.forEach(function (e) {
+    const fila = document.createElement("div");
+    fila.className = "entrada";
+    const cuando = document.createElement("span");
+    cuando.textContent = fechaEntrada(e.at);
+    const estado = document.createElement("span");
+    estado.className = e.estado === "enviada" ? "ok" : "pend";
+    estado.textContent = e.estado === "enviada" ? "Enviada ✓" : e.estado === "pendiente" ? "Pendiente" : "No se envió";
+    fila.append(cuando, estado);
+    lista.append(fila);
+  });
+}
+
 async function enviar() {
+  if (DATOS.multi) return guardarEntrada();
   const b = $("b-enviar");
   b.disabled = true;
   $("error").hidden = true;
@@ -479,6 +634,15 @@ async function cargar() {
     await leerAvance();
     armarPasos();
     if (pos >= PASOS.length) pos = 0;
+    if (DATOS.multi) {
+      $("b-enviar").textContent = "Guardar esta entrada";
+      $("b-revisar").textContent = "Revisar esta entrada";
+      document.querySelector("#v-revisar h1").textContent = "Listo para guardar";
+      pintarRegistro(null);
+      mostrar("v-registro");
+      if (ENTRADAS.some(function (x) { return x.estado === "pendiente"; })) pintarRegistro(await reenviarPendientes());
+      return;
+    }
     pintarInicio();
     mostrar("v-inicio");
   } catch (x) {
@@ -493,10 +657,23 @@ $("b-empezar").addEventListener("click", function () {
   mostrar("v-pregunta");
   pintarPregunta();
 });
+$("b-nueva").addEventListener("click", function () {
+  const p = siguienteVisible(pos, 1);
+  if (p < 0) return mostrarRevision();
+  pos = p;
+  mostrar("v-pregunta");
+  pintarPregunta();
+});
+$("b-reenviar").addEventListener("click", async function () {
+  this.disabled = true;
+  pintarRegistro(await reenviarPendientes());
+  this.disabled = false;
+});
 $("b-siguiente").addEventListener("click", avanzar);
 $("b-atras").addEventListener("click", function () {
   const p = siguienteVisible(pos - 1, -1);
   if (p >= 0) { pos = p; guardarAvance(); pintarPregunta(); }
+  else if (DATOS.multi) { guardarAvance(); pintarRegistro(null); mostrar("v-registro"); }   // vuelve a la lista
 });
 $("b-enviar").addEventListener("click", enviar);
 $("b-revisar").addEventListener("click", function () {
