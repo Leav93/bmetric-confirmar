@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src https://lfmtssipzwnryitfgrfm.supabase.co; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Cuestionario</title>
+<!--
+  BMetric Clinic · Cuestionario a distancia (boceto aprobado 2026-12-09,
+  docs/diseno/bocetos/cuestionarios-distancia/ del repositorio privado).
+
+  El enlace del correo trae, DESPUÉS de «#», el código (t) y la llave (k). Lo
+  que va después de «#» nunca lo manda el navegador a ningún servidor. Con el
+  código se pide el cuestionario CIFRADO; con la llave se abre aquí, y las
+  respuestas se cifran aquí mismo antes de enviarse (sobre.js). El servidor no
+  puede leer ni las preguntas, ni el nombre, ni las respuestas.
+
+  Mientras el paciente contesta, el avance se guarda CIFRADO en este teléfono
+  (localStorage) y se borra al enviar. Un enlace se contesta una sola vez.
+  Al paciente NO se le muestra puntaje (decisión del proyecto).
+
+  Archivos: index.html, formas.js (copia de web/editor/formas.js: califica
+  igual que la app, aquí solo para saber qué preguntas mostrar y si hay una
+  respuesta de alerta) y sobre.js. Servidor: proyecto de PRUEBAS de Supabase,
+  solo la llave pública; funciones en supabase/migrations/0004_….sql.
+-->
+<style>
+  :root { --azul: #1D6FA8; --azul-borde: #BFD9EF; --azul-suave: #EBF5FE; --texto: #111827; --gris: #4B5563; --fondo: #F3F6FA; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fondo); color: var(--texto);
+         font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  main { max-width: 480px; min-height: 100vh; margin: 0 auto; padding: 24px 20px 24px;
+         display: flex; flex-direction: column; gap: 18px; }
+  .cab { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--gris); }
+  .cab strong { color: var(--texto); }
+  .marca { width: 28px; height: 28px; border-radius: 14px; background: #E0EFFD; color: var(--azul);
+           display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
+  h1 { margin: 4px 0 0; font-size: 26px; line-height: 1.25; }
+  section { display: flex; flex-direction: column; gap: 16px; }
+  p { margin: 0; line-height: 1.5; }
+  .suave { font-size: 16px; color: #374151; }
+  .nota { font-size: 13px; color: var(--gris); }
+  .centro { text-align: center; align-items: center; margin-top: 24px; }
+  .tarjeta { background: #FFFFFF; border-radius: 18px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
+  .candado { display: flex; gap: 10px; align-items: flex-start; background: #FFFFFF; border-radius: 14px; padding: 12px 14px;
+             font-size: 13px; color: var(--gris); }
+  .emergencia { font-size: 13px; color: var(--gris); }
+  .progreso { display: flex; justify-content: space-between; font-size: 13px; color: var(--gris); }
+  .barra { height: 6px; background: #DCE7F2; border-radius: 3px; overflow: hidden; }
+  .barra > div { height: 100%; background: var(--azul); border-radius: 3px; width: 0; transition: width .2s; }
+  .instr { font-size: 15px; color: var(--gris); line-height: 1.45; }
+  .preg { font-size: 23px; font-weight: 650; line-height: 1.3; }
+  .ayuda { font-size: 14px; color: var(--gris); }
+  .opciones { display: flex; flex-direction: column; gap: 10px; }
+  .opcion { font: inherit; text-align: left; width: 100%; min-height: 56px; padding: 14px 18px; border-radius: 16px;
+            background: #FFFFFF; border: 1.5px solid #D9E2EC; color: var(--texto); font-size: 18px; cursor: pointer;
+            display: flex; align-items: center; justify-content: flex-start; gap: 12px; }
+  .opcion[aria-pressed="true"], .opcion[aria-checked="true"] { border-color: var(--azul); background: var(--azul-suave); font-weight: 600; }
+  .marcador { width: 22px; height: 22px; border-radius: 11px; border: 2px solid #9DB4C9; flex: none; }
+  .opcion[aria-checked="true"] .marcador { border-radius: 6px; background: var(--azul); border-color: var(--azul); }
+  .opcion[aria-pressed="true"] .marcador { background: var(--azul); border-color: var(--azul); box-shadow: inset 0 0 0 4px #FFFFFF; }
+  input[type=text], input[type=number], input[type=date], input[type=time], textarea {
+    font: inherit; font-size: 18px; width: 100%; padding: 14px 16px; border-radius: 14px; border: 1.5px solid #D9E2EC; background: #FFFFFF; }
+  textarea { min-height: 140px; resize: vertical; }
+  input[type=range] { width: 100%; accent-color: var(--azul); }
+  .rango { display: flex; justify-content: space-between; font-size: 13px; color: var(--gris); }
+  .valor { font-size: 28px; font-weight: 700; color: var(--azul); text-align: center; }
+  .botones { display: flex; flex-direction: column; gap: 10px; }
+  .fila { display: flex; gap: 10px; margin-top: auto; }
+  .fila button { flex: 1; }
+  button { font: inherit; display: flex; align-items: center; justify-content: center; gap: 8px;
+           width: 100%; min-height: 50px; padding: 14px; border-radius: 26px; font-size: 17px; font-weight: 600; cursor: pointer; }
+  .primario { background: var(--azul); color: #FFFFFF; border: none; }
+  .secundario { background: #FFFFFF; color: var(--azul); border: 1.5px solid var(--azul-borde); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .crisis { background: #FFF4E5; border: 1.5px solid #F5C77E; border-radius: 16px; padding: 16px 18px;
+            display: flex; flex-direction: column; gap: 8px; color: #5B3A00; }
+  .crisis strong { font-size: 17px; }
+  .crisis a { color: #8A4B00; font-weight: 700; }
+  .error { background: #FDECEC; color: #9B1C1C; border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+  .icono { width: 76px; height: 76px; border-radius: 38px; display: flex; align-items: center; justify-content: center; }
+  .pie { margin-top: auto; font-size: 11px; color: var(--gris); text-align: center; }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 3px solid #309FF2; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="cab">
+    <div class="marca" aria-hidden="true">B</div>
+    <div><strong>BMetric</strong> <span id="de-parte"></span></div>
+  </div>
+
+  <section id="v-cargando"><p class="nota">Cargando…</p></section>
+
+  <!-- 1 · Inicio -->
+  <section id="v-inicio" hidden>
+    <h1 id="saludo">Un cuestionario breve</h1>
+    <p class="suave" id="resumen"></p>
+    <p class="suave">No hay respuestas buenas ni malas.</p>
+    <div class="candado">
+      <span aria-hidden="true">🔒</span>
+      <span>Tus respuestas se cifran en este teléfono antes de enviarse. Solo tu terapeuta puede leerlas.</span>
+    </div>
+    <p class="emergencia">Esto no es un servicio de emergencia. Si estás en peligro, llama al <a href="tel:911">911</a>.</p>
+    <div class="botones" style="margin-top: auto">
+      <button class="primario" id="b-empezar" type="button">Empezar</button>
+    </div>
+  </section>
+
+  <!-- 2 · Pregunta -->
+  <section id="v-pregunta" hidden>
+    <div class="progreso"><span id="cuenta"></span><span id="guardado">Guardado en este teléfono</span></div>
+    <div class="barra" aria-hidden="true"><div id="avance"></div></div>
+    <p class="nota" id="cual" hidden></p>
+    <p class="instr" id="instr" hidden></p>
+    <p class="preg" id="texto-preg" tabindex="-1"></p>
+    <p class="ayuda" id="ayuda" hidden></p>
+    <div id="control"></div>
+    <div class="fila">
+      <button class="secundario" id="b-atras" type="button">Atrás</button>
+      <button class="primario" id="b-siguiente" type="button">Siguiente</button>
+    </div>
+  </section>
+
+  <!-- 3 · Antes de enviar -->
+  <section id="v-revisar" hidden>
+    <h1>Listo para enviar</h1>
+    <p class="suave" id="contestaste"></p>
+    <div class="crisis" id="crisis" hidden>
+      <strong>Si en algún momento sientes que no puedes más</strong>
+      <span>No tienes que esperar a tu sesión. Puedes hablar ahora, gratis y a cualquier hora, con la
+        Línea de la Vida: <a href="tel:8009112000">800 911 2000</a>.</span>
+      <span>En una emergencia, llama al <a href="tel:911">911</a>.</span>
+    </div>
+    <p class="nota">Tu terapeuta verá tus respuestas cuando abra BMetric; no las recibe al instante.</p>
+    <div class="error" id="error" hidden></div>
+    <div class="botones" style="margin-top: auto">
+      <button class="primario" id="b-enviar" type="button">Enviar mis respuestas</button>
+      <button class="secundario" id="b-revisar" type="button">Revisar mis respuestas</button>
+    </div>
+  </section>
+
+  <!-- 4 · Gracias -->
+  <section id="v-gracias" class="centro" hidden>
+    <div class="icono" style="background:#E3F5EA" aria-hidden="true">
+      <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#1E7A46" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+    </div>
+    <h1 id="gracias">¡Gracias!</h1>
+    <p class="suave">Tus respuestas llegaron cifradas a tu terapeuta. Las revisarán juntos en tu sesión.</p>
+    <p class="nota">No mostramos un puntaje: un cuestionario no es un diagnóstico y conviene comentarlo con tu terapeuta.</p>
+    <p class="nota">Ya puedes cerrar esta página. El enlace dejó de funcionar.</p>
+  </section>
+
+  <!-- Ya contestado / vencido / error -->
+  <section id="v-contestado" class="centro" hidden>
+    <h1>Este cuestionario ya se contestó</h1>
+    <p class="suave">Las respuestas ya llegaron a tu terapeuta. Cada enlace sirve una sola vez.</p>
+  </section>
+  <section id="v-vencido" class="centro" hidden>
+    <h1>Este enlace ya no funciona</h1>
+    <p class="suave">Venció o tu terapeuta lo canceló. Si necesitas contestar el cuestionario, pídele un enlace nuevo.</p>
+  </section>
+  <section id="v-falla" class="centro" hidden>
+    <h1>No pudimos abrir el cuestionario</h1>
+    <p class="suave" id="falla-texto">Revisa tu conexión a internet e inténtalo de nuevo.</p>
+    <div class="botones" style="width: 100%"><button class="primario" id="b-reintentar" type="button">Intentar de nuevo</button></div>
+  </section>
+
+  <p class="pie">BMetric Clinic</p>
+</main>
+
+<script src="formas.js"></script>
+<script src="sobre.js"></script>
+<script>
+"use strict";
+// Proyecto de PRUEBAS (solo datos ficticios). Llave pública: solo puede llamar
+// a remote_form_open y remote_form_submit con el código completo.
+const SERVIDOR = "https://lfmtssipzwnryitfgrfm.supabase.co";
+const LLAVE = "sb_publishable_-VPbDjmXzruCmWqsoF61NA_4yBYOjV0";  // pragma: allowlist secret (llave publicable)
+const F = window.BMForms, S = window.BMSobre;
+const VISTAS = ["v-cargando", "v-inicio", "v-pregunta", "v-revisar", "v-gracias", "v-contestado", "v-vencido", "v-falla"];
+
+function leerEnlace() {
+  const partes = {};
+  (location.hash || "").replace(/^#/, "").split("&").forEach(function (p) {
+    const i = p.indexOf("=");
+    if (i > 0) partes[p.slice(0, i)] = p.slice(i + 1);
+  });
+  return { token: partes.t || "", llave: partes.k || "" };
+}
+
+const ENLACE = leerEnlace();
+let HUELLA = "";
+let DATOS = null;            // lo que abrió el cuestionario: {therapist, patient, minutes, forms: [{id, spec}]}
+let PASOS = [];              // [{f: índice del cuestionario, item}]
+let R = {};                  // respuestas: {id del cuestionario: {id de pregunta: valor}}
+let pos = 0;                 // paso actual
+
+function $(id) { return document.getElementById(id); }
+
+function mostrar(id) {
+  VISTAS.forEach(function (v) { $(v).hidden = v !== id; });
+  window.scrollTo(0, 0);
+}
+
+async function llamar(funcion, datos) {
+  const r = await fetch(SERVIDOR + "/rest/v1/rpc/" + funcion, {
+    method: "POST", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
+    headers: { "apikey": LLAVE, "Content-Type": "application/json" },
+    body: JSON.stringify(datos)
+  });
+  if (!r.ok) throw new Error("http " + r.status);
+  return r.json();
+}
+
+// ── Avance guardado (cifrado) en este teléfono ──────────────────────────────
+function claveLocal() { return "bmetric-cuestionario-" + HUELLA.slice(0, 24); }
+
+async function guardarAvance() {
+  try { localStorage.setItem(claveLocal(), await S.cerrar(ENLACE.llave, { r: R, pos: pos }, "bmetric-local-v1:" + HUELLA)); }
+  catch (e) { $("guardado").hidden = true; }
+}
+
+async function leerAvance() {
+  try {
+    const bloque = localStorage.getItem(claveLocal());
+    if (!bloque) return;
+    const d = await S.abrir(ENLACE.llave, bloque, "bmetric-local-v1:" + HUELLA);
+    if (d && typeof d.r === "object") { R = d.r; pos = Number(d.pos) || 0; }
+  } catch (e) { /* avance dañado: se empieza de nuevo */ }
+}
+
+function borrarAvance() { try { localStorage.removeItem(claveLocal()); } catch (e) { /* nada */ } }
+
+// ── Preguntas ───────────────────────────────────────────────────────────────
+function armarPasos() {
+  PASOS = [];
+  DATOS.forms.forEach(function (forma, f) {
+    F.items(forma.spec).forEach(function (item) { PASOS.push({ f: f, item: item }); });
+    if (!R[forma.id]) R[forma.id] = {};
+  });
+}
+
+// La pregunta opcional de dificultad de PHQ-9 / GAD-7 (forms.EXTRA_ID) no
+// cuenta en «Pregunta N de M», igual que en la app
+const EXTRA = "extra";
+function cuenta(item) { return item.type !== "info" && item.id !== EXTRA; }
+
+function respuestasDe(f) { return R[DATOS.forms[f].id]; }
+
+function visible(paso) {
+  return F.visibleIds(DATOS.forms[paso.f].spec, respuestasDe(paso.f)).has(paso.item.id);
+}
+
+function vacia(item, valor) {
+  if (valor === undefined || valor === null || valor === "") return true;
+  return Array.isArray(valor) && valor.length === 0 && item.type !== "multi";
+}
+
+function contestada(paso) {
+  const valor = respuestasDe(paso.f)[paso.item.id];
+  if (paso.item.type === "info") return true;
+  if (vacia(paso.item, valor)) return !paso.item.required;
+  return F.checkAnswer(paso.item, valor) === null;
+}
+
+function siguienteVisible(desde, paso) {
+  for (let i = desde; i >= 0 && i < PASOS.length; i += paso) if (visible(PASOS[i])) return i;
+  return -1;
+}
+
+// Las preguntas ocultas por una condición no se mandan (la app las rechazaría)
+function limpiarOcultas() {
+  DATOS.forms.forEach(function (forma) {
+    const todas = F.items(forma.spec), vis = F.visibleIds(forma.spec, R[forma.id], todas);
+    const porId = {};
+    todas.forEach(function (i) { porId[i.id] = i; });
+    Object.keys(R[forma.id]).forEach(function (id) {
+      if (!porId[id] || !vis.has(id) || vacia(porId[id], R[forma.id][id])) delete R[forma.id][id];
+    });
+  });
+}
+
+function pintarPregunta() {
+  const paso = PASOS[pos], item = paso.item, forma = DATOS.forms[paso.f];
+  const delMismo = PASOS.filter(function (p) { return p.f === paso.f && cuenta(p.item) && visible(p); });
+  const n = delMismo.indexOf(paso) + 1;
+  $("cuenta").textContent = item.id === EXTRA ? "Una última pregunta"
+    : !cuenta(item) ? forma.spec.short || "" : "Pregunta " + n + " de " + delMismo.length;
+  const hechos = PASOS.slice(0, pos).filter(visible).length, total = PASOS.filter(visible).length;
+  $("avance").style.width = Math.round(100 * hechos / Math.max(1, total)) + "%";
+  $("cual").hidden = DATOS.forms.length < 2;
+  $("cual").textContent = "Cuestionario " + (paso.f + 1) + " de " + DATOS.forms.length;
+  const instr = (forma.spec.instructions || "").trim();
+  $("instr").hidden = !instr || !cuenta(item);
+  $("instr").textContent = instr;
+  $("texto-preg").textContent = item.text || "";
+  $("ayuda").hidden = !item.help && item.required !== false;
+  $("ayuda").textContent = item.help || (item.required === false ? "Puedes dejarla sin contestar." : "");
+  pintarControl(paso);
+  $("b-atras").disabled = siguienteVisible(pos - 1, -1) < 0;
+  actualizarSiguiente();
+  $("texto-preg").focus({ preventScroll: true });
+}
+
+function actualizarSiguiente() {
+  const paso = PASOS[pos];
+  const valor = respuestasDe(paso.f)[paso.item.id];
+  $("b-siguiente").disabled = !contestada(paso);
+  $("b-siguiente").textContent = (!paso.item.required && vacia(paso.item, valor) && paso.item.type !== "info")
+    ? "Omitir" : "Siguiente";
+}
+
+function poner(paso, valor) {
+  respuestasDe(paso.f)[paso.item.id] = valor;
+  guardarAvance();
+  actualizarSiguiente();
+}
+
+function boton(texto, rol) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "opcion";
+  b.setAttribute("role", rol);
+  const m = document.createElement("span");
+  m.className = "marcador";
+  m.setAttribute("aria-hidden", "true");
+  const t = document.createElement("span");
+  t.textContent = texto;
+  b.append(m, t);
+  return b;
+}
+
+function pintarControl(paso) {
+  const item = paso.item, caja = $("control"), valor = respuestasDe(paso.f)[item.id];
+  caja.replaceChildren();
+  const tipo = item.type;
+  if (tipo === "single" || tipo === "yesno") {
+    const lista = document.createElement("div");
+    lista.className = "opciones";
+    lista.setAttribute("role", "radiogroup");
+    item.options.forEach(function (o) {
+      const b = boton(o.label, "radio");
+      b.setAttribute("aria-pressed", String(valor === o.value));
+      b.addEventListener("click", function () {
+        poner(paso, o.value);
+        lista.querySelectorAll(".opcion").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+        setTimeout(avanzar, 220);          // al tocar una opción avanza sola
+      });
+      lista.append(b);
+    });
+    caja.append(lista);
+  } else if (tipo === "multi") {
+    const lista = document.createElement("div");
+    lista.className = "opciones";
+    const elegidas = Array.isArray(valor) ? valor.slice() : [];
+    item.options.forEach(function (o) {
+      const b = boton(o.label, "checkbox");
+      b.setAttribute("aria-checked", String(elegidas.indexOf(o.value) >= 0));
+      b.addEventListener("click", function () {
+        const i = elegidas.indexOf(o.value);
+        if (i >= 0) elegidas.splice(i, 1); else elegidas.push(o.value);
+        b.setAttribute("aria-checked", String(i < 0));
+        poner(paso, elegidas.slice());
+      });
+      lista.append(b);
+    });
+    const nota = document.createElement("p");
+    nota.className = "ayuda";
+    nota.textContent = "Marca todas las que apliquen. Si ninguna aplica, toca «Siguiente».";
+    caja.append(lista, nota);
+    if (!Array.isArray(valor)) respuestasDe(paso.f)[item.id] = [];      // ninguna = sí es respuesta
+  } else if (tipo === "slider") {
+    const v = document.createElement("div");
+    v.className = "valor";
+    const r = document.createElement("input");
+    r.type = "range"; r.min = item.min; r.max = item.max; r.step = item.step;
+    r.value = typeof valor === "number" ? valor : item.min;
+    v.textContent = typeof valor === "number" ? String(valor) : "—";
+    r.setAttribute("aria-label", item.text || "");
+    r.addEventListener("input", function () { v.textContent = r.value; poner(paso, Number(r.value)); });
+    const rango = document.createElement("div");
+    rango.className = "rango";
+    const a = document.createElement("span"), z = document.createElement("span");
+    a.textContent = item.min_label || String(item.min);
+    z.textContent = item.max_label || String(item.max);
+    rango.append(a, z);
+    caja.append(v, r, rango);
+  } else if (tipo === "number" || tipo === "text" || tipo === "date" || tipo === "time" || tipo === "longtext") {
+    const campo = document.createElement(tipo === "longtext" ? "textarea" : "input");
+    if (tipo !== "longtext") campo.type = tipo;
+    if (tipo === "number") { campo.inputMode = item.integer ? "numeric" : "decimal"; if (item.min != null) campo.min = item.min; if (item.max != null) campo.max = item.max; }
+    if (item.max_length) campo.maxLength = item.max_length;
+    campo.value = valor === undefined || valor === null ? "" : String(valor);
+    campo.setAttribute("aria-label", item.text || "");
+    campo.addEventListener("input", function () {
+      let v = campo.value;
+      if (tipo === "number") v = v.trim() === "" ? "" : Number(v.replace(",", "."));
+      poner(paso, v);
+    });
+    caja.append(campo);
+  }
+}
+
+function avanzar() {
+  const sig = siguienteVisible(pos + 1, 1);
+  if (sig < 0) return mostrarRevision();
+  pos = sig;
+  guardarAvance();
+  pintarPregunta();
+}
+
+function mostrarRevision() {
+  limpiarOcultas();
+  const n = DATOS.forms.reduce(function (t, forma) {
+    return t + Object.keys(R[forma.id]).length;
+  }, 0);
+  $("contestaste").textContent = (n === 1 ? "Contestaste 1 pregunta." : "Contestaste " + n + " preguntas.") +
+    " Puedes regresar a cambiar cualquiera.";
+  // Recuadro de ayuda solo si alguna respuesta es de alerta (p. ej. la
+  // pregunta 9 del PHQ-9 distinta de «Ningún día»); nunca se muestra puntaje.
+  const alerta = DATOS.forms.some(function (forma) { return F.score(forma.spec, R[forma.id]).alerts.length > 0; });
+  $("crisis").hidden = !alerta;
+  $("error").hidden = true;
+  mostrar("v-revisar");
+}
+
+async function enviar() {
+  const b = $("b-enviar");
+  b.disabled = true;
+  $("error").hidden = true;
+  try {
+    limpiarOcultas();
+    const bloque = await S.cerrar(ENLACE.llave, { v: 1, answers: R }, S.AAD_ANSWERS + HUELLA);
+    const r = await llamar("remote_form_submit", { p_token: ENLACE.token, p_blob: bloque });
+    if (r && r.result === "ok") { borrarAvance(); return mostrar("v-gracias"); }
+    if (r && r.result === "answered") { borrarAvance(); return mostrar("v-contestado"); }
+    if (r && r.result === "expired") { borrarAvance(); return mostrar("v-vencido"); }
+    throw new Error("respuesta inesperada");
+  } catch (e) {
+    $("error").textContent = "No se pudieron enviar. Revisa tu conexión e inténtalo de nuevo; tus respuestas siguen guardadas en este teléfono.";
+    $("error").hidden = false;
+    b.disabled = false;
+  }
+}
+
+function pintarInicio() {
+  if (DATOS.therapist) $("de-parte").textContent = "· de parte de " + DATOS.therapist;
+  $("saludo").textContent = DATOS.patient ? "Hola, " + DATOS.patient : "Hola";
+  const preguntas = DATOS.forms.reduce(function (t, f) {
+    return t + F.items(f.spec).filter(cuenta).length;
+  }, 0);
+  const cuantos = DATOS.forms.length === 1 ? "un cuestionario breve" : DATOS.forms.length + " cuestionarios breves";
+  $("resumen").textContent = "Tu terapeuta te pide contestar " + cuantos + ": " + preguntas +
+    " preguntas · unos " + (DATOS.minutes || 3) + " minutos.";
+  $("gracias").textContent = DATOS.patient ? "¡Gracias, " + DATOS.patient + "!" : "¡Gracias!";
+  $("b-empezar").textContent = pos > 0 ? "Seguir donde me quedé" : "Empezar";
+}
+
+async function cargar() {
+  mostrar("v-cargando");
+  if (!ENLACE.token || !ENLACE.llave) return mostrar("v-vencido");
+  try {
+    HUELLA = await S.huella(ENLACE.token);
+    const e = await llamar("remote_form_open", { p_token: ENLACE.token });
+    if (!e || e.state === "expired") { borrarAvance(); return mostrar("v-vencido"); }
+    if (e.state === "answered") { borrarAvance(); return mostrar("v-contestado"); }
+    try {
+      DATOS = await S.abrir(ENLACE.llave, e.form, S.AAD_FORM + HUELLA);
+    } catch (x) {
+      $("falla-texto").textContent = "El enlace parece incompleto. Ábrelo de nuevo desde el correo.";
+      $("b-reintentar").hidden = true;
+      return mostrar("v-falla");
+    }
+    if (!Array.isArray(DATOS.forms) || !DATOS.forms.length) return mostrar("v-vencido");
+    await leerAvance();
+    armarPasos();
+    if (pos >= PASOS.length) pos = 0;
+    pintarInicio();
+    mostrar("v-inicio");
+  } catch (x) {
+    mostrar("v-falla");
+  }
+}
+
+$("b-empezar").addEventListener("click", function () {
+  const p = siguienteVisible(pos, 1);
+  if (p < 0) return mostrarRevision();
+  pos = p;
+  mostrar("v-pregunta");
+  pintarPregunta();
+});
+$("b-siguiente").addEventListener("click", avanzar);
+$("b-atras").addEventListener("click", function () {
+  const p = siguienteVisible(pos - 1, -1);
+  if (p >= 0) { pos = p; guardarAvance(); pintarPregunta(); }
+});
+$("b-enviar").addEventListener("click", enviar);
+$("b-revisar").addEventListener("click", function () {
+  pos = siguienteVisible(0, 1);
+  mostrar("v-pregunta");
+  pintarPregunta();
+});
+$("b-reintentar").addEventListener("click", cargar);
+cargar();
+</script>
+</body>
+</html>
