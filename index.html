@@ -69,7 +69,12 @@
   </div>
 
   <!-- Cargando -->
-  <section id="v-cargando"><p class="nota">Cargando…</p></section>
+  <section id="v-cargando">
+    <div class="botones">
+      <p class="nota" id="cargando-texto">Cargando…</p>
+      <button type="button" class="secundario" id="reintentar" hidden>Volver a intentar</button>
+    </div>
+  </section>
 
   <!-- 2 · Pregunta -->
   <section id="v-pregunta" hidden>
@@ -156,9 +161,9 @@
         <h1>Este enlace ya no está activo</h1>
         <p class="suave">Puede ser que la fecha de la cita ya pasó o que el enlace no esté completo.</p>
       </div>
-      <div class="tarjeta" data-con-telefono>
+      <div class="tarjeta">
         <strong style="font-size:16px">¿Necesitas cambiar algo?</strong>
-        <p class="nota" style="text-align:left" data-contacto></p>
+        <p class="nota" style="text-align:left">Escribe a tu terapeuta por el medio que usan normalmente.</p>
       </div>
     </div>
   </section>
@@ -279,8 +284,14 @@ async function llamar(funcion, datos) {
   return r.json();
 }
 
+// Los datos del enlace (terapeuta, teléfono, dirección) se muestran SOLO
+// después de que el servidor confirma que el código es de una cita real: si
+// no, cualquiera podría armar un enlace a esta página con otro nombre y otro
+// teléfono para hacerse pasar por un terapeuta (revisión de seguridad,
+// 2026-12-11).
 function vistaDeEstado(e) {
   if (!e || e.state !== "open") return mostrar("v-vencido");
+  pintarDatos();
   if (e.locked) {
     document.getElementById("t-terapeuta").textContent = "Tu terapeuta actualizó esta cita";
     document.getElementById("p-terapeuta").textContent =
@@ -297,11 +308,15 @@ function vistaDeEstado(e) {
 
 async function cargar() {
   if (!ENLACE.token) return mostrar("v-vencido");
+  document.getElementById("cargando-texto").textContent = "Cargando…";
+  document.getElementById("reintentar").hidden = true;
   try {
     vistaDeEstado(await llamar("response_status", { p_token: ENLACE.token }));
   } catch (e) {
-    mostrar("v-pregunta");
-    error("No pudimos revisar tu cita. Revisa tu conexión y vuelve a abrir el enlace del correo.");
+    mostrar("v-cargando");
+    document.getElementById("cargando-texto").textContent =
+      "No pudimos revisar tu cita. Revisa tu conexión e inténtalo de nuevo.";
+    document.getElementById("reintentar").hidden = false;
   }
 }
 
@@ -351,7 +366,7 @@ document.querySelectorAll("[data-responder]").forEach(function (b) {
   b.addEventListener("click", function () { responder(b.getAttribute("data-responder")); });
 });
 document.getElementById("calendario").addEventListener("click", agregarAlCalendario);
-pintarDatos();
+document.getElementById("reintentar").addEventListener("click", cargar);
 cargar();
 </script>
 </body>
